@@ -242,6 +242,18 @@ dialog::backdrop{background:rgba(5,15,14,.55)}
 .ringcard h4{font-size:15px;margin-bottom:2px}
 .ringcard p{font-size:13px;color:var(--muted)}
 .mustbox{margin-bottom:18px}
+.review{margin-bottom:18px;border-inline-start:4px solid var(--bad)}
+.review .sec-h{flex-wrap:wrap}
+.rv-lead{font-size:13px;margin:0 0 6px}
+.rvlist{gap:0}
+.rv{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.rv:first-child{border-top:0}
+.rv.nudge{background:var(--gold-bg);border-radius:8px;padding:10px;border-top-color:transparent}
+.rv-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.rv-main .pt-title{flex:1 1 180px;white-space:normal;overflow:visible;font-weight:500}
+.rv-hint{margin:0;font-size:13px;color:var(--gold)}
+.rv-act{display:flex;flex-wrap:wrap;gap:6px}
+.rv-act .btn{min-height:34px;padding:4px 12px;font-size:14px}
 .projgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
 .proj{display:grid;gap:10px;align-content:start;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);min-width:0}
 .proj h3{font-size:18px;display:flex;align-items:center;gap:8px}
@@ -509,7 +521,7 @@ const DEF=()=>({
     pomo:{work:25,short:5,long:15,every:4,fit:true},taskRemind:true,cats:[],badges:{}},
   tasks:[],projects:[],sessions:[],timer:null,
   pomo:{mode:'work',total:1500000,remaining:1500000,endAt:0,running:false,taskId:'',cycle:0,day:'',count:0},
-  log:{},cache:{},seeded:false,lastDaily:'',
+  log:{},cache:{},seeded:false,lastDaily:'',revSkip:'',
   habits:[],goals:[],journal:{},remFired:{},badgeInit:false,
   sync:{snap:{tasks:{},projects:{},sessions:{},day_logs:{},settings:{},habits:{},goals:{},journals:{}},last:{},email:''}
 });
@@ -554,7 +566,7 @@ function persist(){
   return true;
 }
 function save(){persist();scheduleSync();}
-const UI={view:'dashboard',period:'all',cat:'all',proj:'all',q:'',fpanel:false,archive:false,archN:50,range:7,calM:'',calSel:'',jday:''};
+const UI={view:'dashboard',period:'all',cat:'all',proj:'all',q:'',fpanel:false,archive:false,archN:50,range:7,calM:'',calSel:'',jday:'',revAll:false};
 const TS={loading:true,err:null};
 let DAYS={}, swReg=null, deferredInstall=null, EDIT=null;
 const FIRED=new Set();
@@ -650,7 +662,12 @@ function availMin(p){
 /* ========= المهام ========= */
 const taskById=id=>S.tasks.find(t=>t.id===id);
 const todayKey=()=>dkey(new Date());
-const isToday=t=>!t.daily&&(t.status==='todo'||t.status==='doing')&&!!t.period&&(!t.due||t.due<=todayKey());
+/* عمل اليوم: مهمة بموعد يحلّ اليوم أو فات تُحسب لليوم ولو بلا فترة (وإلا اختفت من «اليوم»)، وغير المؤرَّخة تلزمها فترة */
+const isToday=t=>{
+  if(t.daily||(t.status!=='todo'&&t.status!=='doing')) return false;
+  if(!t.due) return !!t.period;
+  return t.due<=todayKey()&&(!!t.period||!t.must); // الإلزامية بلا فترة تظهر في «مهامك اليومية» فقط
+};
 /* اللوحة تعرض عمل اليوم فقط (قيد الانتظار/جاري/منتهي). مهمة «قيد الانتظار» موعدها بعد اليوم تُعرض في عمود «لاحقًا»
    حتى يحلّ يومها، فلا شيء يختفي. «جاري» تبقى في مكانها لأنها بدأت فعلًا */
 const futureDue=t=>!!t.due&&t.due>todayKey();
@@ -659,10 +676,19 @@ const colOf=t=>isLater(t)?'backlog':t.status;
 /* مهمة منتهية متكررة موعد نسختها التالية لم يحلّ بعد، فلم تُولَّد (يعرضها التقويم، ويسلّمها deleteTask لنسختها عند الحذف) */
 const pendingRepeat=t=>t.status==='done'&&!!t.nextDue&&!t.nextId&&!t.daily&&!t.ex;
 const laterToast=t=>{if(UI.view==='board'&&isLater(t)) toast('موعدها '+t.due+': تظهر في «لاحقًا» حتى يحلّ يومها');};
+/* المتأخرات: مهمة فات موعدها ولم تُنجز. تبقى في خطة اليوم، لكن مع عدّاد أيام التأخير وبطاقة مراجعة تطلب قرارًا صريحًا.
+   pushed = كم مرة أُجّل موعدها (مراجعة أو تعديل)، وslips = التأجيلات + أيام التأخير الحالية. من REV_NUDGE فأكثر نقترح تقسيمها أو إبعادها.
+   المهام اليومية الإلزامية (must) خارج هذا كله: تتحول تلقائيًا إلى «فائتة» */
+const REV_NUDGE=3, REV_SHOW=3;
+const daysLate=t=>(t.due&&t.due<todayKey())?Math.round((startOfDay(new Date())-parseKey(t.due))/864e5):0;
+const isOverdue=t=>!t.daily&&!t.must&&(t.status==='todo'||t.status==='doing')&&daysLate(t)>0;
+const slips=t=>(t.pushed||0)+daysLate(t);
+const lateAr=n=>'متأخرة '+(n===1?'يوم واحد':n===2?'يومين':n<=10?n+' أيام':n+' يومًا');
+const timesAr=n=>n===1?'مرة واحدة':n===2?'مرتين':n<=10?n+' مرات':n+' مرة';
 function taskSpent(t){return (t.spent||0)+((S.timer&&S.timer.taskId===t.id)?(Date.now()-S.timer.startedAt)/1000:0);}
 function plannedMin(k){return S.tasks.filter(t=>isToday(t)&&t.period===k).reduce((a,t)=>a+Math.max(0,(t.est||0)-taskSpent(t)/60),0);}
 function newTask(p){
-  const t=Object.assign({id:uid(),title:'',notes:'',cat:'personal',prio:'normal',period:'',due:'',est:0,repeat:'none',status:'todo',subs:[],spent:0,pomos:0,created:Date.now(),doneAt:null,ex:false,projectId:'',daily:false,tplId:'',must:false,missed:false,remind:''},p);
+  const t=Object.assign({id:uid(),title:'',notes:'',cat:'personal',prio:'normal',period:'',due:'',est:0,repeat:'none',status:'todo',subs:[],spent:0,pomos:0,created:Date.now(),doneAt:null,ex:false,projectId:'',daily:false,tplId:'',must:false,missed:false,remind:'',pushed:0},p);
   S.tasks.push(t); return t;
 }
 /* المهمة المتكررة لا تولّد نسختها التالية عند الإنجاز، بل تحفظ موعدها فقط (nextDue، وهو دائمًا بعد اليوم)،
@@ -687,7 +713,7 @@ function spawnCopy(t,ids){
   const rid=t.rid||t.id, iid=rid+'~'+t.nextDue;
   if(ids.has(iid)) t.nextH='';
   else{
-    const c=Object.assign({},t,{id:iid,rid:rid,status:'todo',spent:0,pomos:0,doneAt:null,ex:false,created:Date.now(),due:t.nextDue,nextId:'',nextH:'',nextDue:'',_u:0,subs:(t.subs||[]).map(s=>({t:s.t,d:false}))});
+    const c=Object.assign({},t,{id:iid,rid:rid,status:'todo',spent:0,pomos:0,pushed:0,doneAt:null,ex:false,created:Date.now(),due:t.nextDue,nextId:'',nextH:'',nextDue:'',_u:0,subs:(t.subs||[]).map(s=>({t:s.t,d:false}))});
     c._a=hsh(c); S.tasks.push(c); ids.add(iid); t.nextH=hsh(c);
   }
   t.nextId=iid;
@@ -706,7 +732,12 @@ function setStatus(id,st){
     if(S.timer&&S.timer.taskId===id){ if(S.timer.by==='pomo') pomoPause(); else stopTimer(); }
     t.status='done'; t.doneAt=Date.now(); spawnRepeat(t);
     toast('أحسنت، أُنجزت: '+t.title+(t.nextDue&&!t.nextId?' · تتكرر يوم '+t.nextDue:''));
-  }else{ if(t.status==='done') unspawnRepeat(t); if(st==='backlog') releaseTask(id); t.status=st; t.doneAt=null; if(st==='todo') laterToast(t); }
+  }else{
+    if(t.status==='done') unspawnRepeat(t);
+    /* «لاحقًا» بلا موعد: نمسح الموعد الذي حلّ أو فات (المستقبلي يبقى مجدولًا) ونبدأ عدّاد التأجيل من جديد */
+    if(st==='backlog'){releaseTask(id); if(t.due&&t.due<=todayKey()) t.due=''; t.pushed=0;}
+    t.status=st; t.doneAt=null; if(st==='todo') laterToast(t);
+  }
   save(); render();
 }
 /* «لليوم»: تجعل موعد المهمة اليوم وتنقلها إلى «قيد الانتظار» */
@@ -715,6 +746,20 @@ function toToday(id){
   t.due=todayKey();
   if(t.status!=='todo') setStatus(id,'todo'); else{save();render();}
   toast('نُقلت إلى اليوم: '+t.title);
+}
+/* تغيير الموعد. تأخيره عن السابق يُحسب تأجيلًا بقدر الأيام التي فات فيها (مرة على الأقل)، لأن كل يوم مرّ عليها متأخرة هو ترحيل فعلي */
+function setDue(t,k){
+  k=k||'';
+  if(t.due&&k>t.due&&t.status!=='done'&&!t.daily&&!t.must) t.pushed=(t.pushed||0)+Math.max(1,daysLate(t));
+  t.due=k;
+}
+function pushTask(id,to){
+  const t=taskById(id); if(!t) return;
+  const tm=to==='tomorrow';
+  setDue(t,tm?dkey(addDays(startOfDay(new Date()),1)):todayKey());
+  if(tm&&t.status==='doing'){releaseTask(id); t.status='todo';}
+  save(); render();
+  toast(tm?'أُجّلت إلى غدًا: '+t.title+' · تظهر في «لاحقًا» حتى يحلّ يومها':'نُقلت إلى اليوم: '+t.title);
 }
 /* فك ارتباط المهمة بالمؤقتات قبل حذفها. إن كانت داخل جلسة بومودورو جارية تكمل الجلسة كتركيز عام حتى لا يضيع وقتها */
 function releaseTask(id){
@@ -982,6 +1027,17 @@ function checkTaskReminders(now){
       const p=ps.find(x=>x.k===k), g=groups[k]; if(!p) continue;
       if(fire('p'+k,p.start.getTime())) notify(g.length===1?'مهمة مستحقة اليوم: '+g[0].title:'لديك '+g.length+' مهام مستحقة اليوم',(g.length>1?g.slice(0,3).map(t=>t.title).join('، ')+(g.length>3?'…':'')+' · ':'')+'فترة '+p.name,'remind-'+k);
     }
+    /* المتأخرات: التذكيرات أعلاه تطابق موعد اليوم فقط، فمهمة فات موعدها لا يصلها أي تنبيه بعد ذلك. نذكّر بها مرة باليوم مع أول فتح بعد بداية اليوم
+       (إشعار نظام إن كان التطبيق في الخلفية، وتوست إن كنت في صفحة غير اللوحة؛ بطاقة المراجعة ظاهرة أصلًا في اللوحة وكانبان) */
+    if(S.settings.taskRemind&&F.ovd!==tk&&now>=ps[0].start.getTime()){
+      F.ovd=tk; ch=true;
+      const n=S.tasks.filter(isOverdue).length;
+      if(n){
+        const ttl='عندك '+n+(n===1?' مهمة':' مهام')+' فات موعدها';
+        if(document.hidden) notify(ttl,'افتح اللوحة وقرّر: أنجزها أو أجّلها أو أبعدها','overdue');
+        else if(UI.view!=='dashboard'&&UI.view!=='board') toast(ttl+' · راجعها من اللوحة');
+      }
+    }
   }
   if(ch) persist();
 }
@@ -1060,10 +1116,48 @@ function pItem(t){
   const run=S.timer&&S.timer.taskId===t.id, done=t.status==='done';
   return '<li class="pt'+(run?' run':'')+'"><button class="tick'+(done?' on':'')+'" data-act="'+(done?'task-status':'task-done')+'" data-st="todo" data-id="'+t.id+'" aria-label="'+(done?'إرجاع: ':'إنجاز: ')+esc(t.title)+'">'+ic('check',14)+'</button>'
     +'<button class="pt-title" data-act="task-edit" data-id="'+t.id+'"'+(done?' style="text-decoration:line-through;color:var(--muted)"':'')+'>'+esc(t.title)+'</button>'
+    +(isOverdue(t)?'<span class="chip late" title="'+esc(t.due)+'">'+lateAr(daysLate(t))+'</span>':'')
     +(t.est?'<span class="pc-r num">'+fmtMin(t.est)+'</span>':'')
     +(done?'':'<button class="iconbtn sm'+(run?' on':'')+'" data-act="task-timer" data-id="'+t.id+'" aria-label="'+(run?'إيقاف':'بدء')+' المؤقت">'+(run?ic('pause',14):ic('play',14))+'</button>')+'</li>';
 }
 const repItem=t=>'<li class="pt"><span class="pt-title" style="color:var(--muted)">'+esc(t.title)+'</span><span class="chip">تتكرر</span></li>';
+/* ---- مراجعة المتأخرات: قرار صريح لكل مهمة فات موعدها بدل ترحيلها بصمت ---- */
+function overdueList(){
+  return S.tasks.filter(isOverdue).sort((a,b)=>PO[a.prio]-PO[b.prio]||(a.due<b.due?-1:a.due>b.due?1:0)||a.created-b.created);
+}
+function reviewRow(t){
+  const nudge=slips(t)>=REV_NUDGE, p=t.pushed||0, id=' data-id="'+t.id+'"';
+  return '<li class="rv'+(nudge?' nudge':'')+'">'
+    +'<div class="rv-main"><button class="pt-title" data-act="task-edit"'+id+'>'+esc(t.title)+'</button>'
+    +'<span class="chip late" title="'+esc(t.due)+'">'+lateAr(daysLate(t))+'</span>'
+    +(p?'<span class="chip">أُجّلت '+timesAr(p)+'</span>':'')+'</div>'
+    +(nudge?'<p class="rv-hint">هذه المهمة تتأجّل كثيرًا. قسّمها لخطوات أصغر تنجزها اليوم، أو حوّلها إلى «لاحقًا» لتخرج من خطتك.</p>':'')
+    +'<div class="rv-act">'
+      +'<button class="btn primary" data-act="task-done"'+id+'>'+ic('check',14)+' تم</button>'
+      +'<button class="btn" data-act="rv-today"'+id+'>لليوم</button>'
+      +'<button class="btn" data-act="rv-tomorrow"'+id+'>غدًا</button>'
+      +'<button class="btn" data-act="task-later"'+id+'>لاحقًا</button>'
+      +(nudge?'<button class="btn" data-act="task-split"'+id+'>قسّمها</button>':'')
+      +'<button class="btn ghost danger" data-act="rv-del"'+id+'>حذف</button>'
+    +'</div></li>';
+}
+function reviewHTML(){
+  const all=overdueList(); if(!all.length||S.revSkip===todayKey()) return '';
+  const list=UI.revAll?all:all.slice(0,REV_SHOW);
+  return '<section class="panel review" aria-label="مراجعة المتأخرات"><div class="sec-h"><h3>مهام فات موعدها <span class="muted num" style="font-size:14px">'+all.length+'</span></h3>'
+    +'<div class="c-act">'+(all.length>1?'<button class="btn ghost" data-act="rv-all-today">الكل لليوم</button>':'')+'<button class="btn ghost" data-act="rv-skip">تخطي اليوم</button></div></div>'
+    +'<p class="muted rv-lead">لكل مهمة قرار: أنجزها، أو حدّد لها يومًا، أو أبعدها عن خطتك. بلا قرار تتراكم وتفقد معناها.</p>'
+    +'<ul class="plist rvlist">'+list.map(reviewRow).join('')+'</ul>'
+    +(all.length>REV_SHOW?'<button class="link" data-act="rv-more">'+(UI.revAll?'عرض أقل':'عرض الباقي ('+(all.length-REV_SHOW)+')')+'</button>':'')
+    +'</section>';
+}
+/* مهام اليوم التي بلا فترة (موعدها اليوم أو فات): لا تدخل في بطاقات الفترات، فتُعرض هنا حتى لا تختفي من «اليوم» */
+function noPeriodHTML(){
+  const l=S.tasks.filter(x=>isToday(x)&&!x.period).sort((a,b)=>PO[a.prio]-PO[b.prio]);
+  if(!l.length) return '';
+  return '<section class="panel" style="margin-top:12px"><div class="sec-h"><h3>بلا فترة محددة <span class="muted num" style="font-size:14px">'+l.length+'</span></h3></div><ul class="plist">'+l.map(pItem).join('')+'</ul>'
+    +'<p class="pc-r" style="margin-top:6px">موعدها اليوم أو فات ولا فترة لها، فلا تدخل في حساب وقتك المتاح. اضغط على المهمة لتحديد فترتها.</p></section>';
+}
 function viewDashboard(){
   const now=new Date(), tk=dkey(now), cp=currentPeriod(now), ps=periodsOn(startOfDay(now));
   const doneToday=S.tasks.filter(t=>t.doneAt&&dkey(new Date(t.doneAt))===tk).length;
@@ -1072,6 +1166,7 @@ function viewDashboard(){
   let h='<div class="pagehead"><div><h2>اليوم</h2><p class="muted">'+esc(GF.format(now))+' · '+esc(hijri(now))+'</p></div></div>';
   if(!S.settings.locSet) h+='<div class="note"><span>الموقع الحالي: '+esc(S.settings.locName)+'. حدّد موقعك للحصول على مواقيت دقيقة.</span><span><button class="btn" data-act="gps">استخدم موقعي</button> <button class="btn ghost" data-act="nav" data-v="settings">الإعدادات</button></span></div>';
   if(S.tasks.some(t=>t.ex)) h+='<div class="note"><span>المهام الحالية أمثلة تجريبية. عدّلها أو احذفها لتبدأ بمهامك.</span><button class="btn" data-act="del-examples">حذف الأمثلة</button></div>';
+  h+=reviewHTML();
   const dp=dayProgress(), mst=mustStreak();
   h+='<div class="rings"><div class="ringcard">'+ringHTML(dp.must.length?dp.md/dp.must.length:0,'--accent')+'<div><h4>المهام اليومية الإلزامية</h4><p class="num">'+dp.md+' من '+dp.must.length+(mst?' · سلسلة '+mst+' يوم':'')+'</p></div></div>'
     +'<div class="ringcard">'+ringHTML(dp.totO?dp.doneO/dp.totO:0,'--c1')+'<div><h4>بقية الأعمال اليوم</h4><p class="num">'+dp.doneO+' من '+dp.totO+'</p></div></div></div>';
@@ -1112,7 +1207,7 @@ function viewDashboard(){
       +'<div class="c-act">'+'<button class="link" data-act="task-new" data-period="'+p.k+'">+ مهمة</button>'
       +((past&&tasks.length&&cp)?'<button class="link" data-act="move-overdue" data-period="'+p.k+'">نقل المتبقي للفترة الحالية</button>':'')+'</div></article>';
   }
-  h+='</div></div>';
+  h+='</div>'+noPeriodHTML()+'</div>';
   const log=S.log[tk]||{}, wc=weekChart();
   h+='<div class="col-side"><section class="panel"><div class="sec-h"><h3>صلوات اليوم</h3></div><div class="checks">'
     +PR5.map(k=>{
@@ -1155,7 +1250,8 @@ function cardHTML(t){
     +(t.notes?'<p class="c-notes">'+esc(t.notes)+'</p>':'')
     +'<div class="chips">'
       +(pr?'<span class="chip" style="--pc:var(--p-'+pr.k+')"><i class="pdot"></i>'+pr.name+'</span>':'<span class="chip">الوارد</span>')
-      +(t.due?'<span class="chip'+(late?' late':'')+'">'+(late?'متأخرة · ':'')+esc(t.due)+'</span>':'')
+      +(t.due?'<span class="chip'+(late?' late':'')+'" title="'+esc(t.due)+'">'+(late?lateAr(daysLate(t)):esc(t.due))+'</span>':'')
+      +((t.pushed||0)>=2&&t.status!=='done'?'<span class="chip'+(t.pushed>=REV_NUDGE?' late':'')+'">أُجّلت '+timesAr(t.pushed)+'</span>':'')
       +(t.repeat&&t.repeat!=='none'?'<span class="chip">'+REPEATS[t.repeat]+'</span>':'')
       +(t.must?'<span class="chip">يومية إلزامية</span>':'')
       +((t.projectId&&projById(t.projectId))?'<span class="chip" style="--pc:var(--c'+projById(t.projectId).color+')"><i class="pdot"></i>'+esc(projById(t.projectId).name)+'</span>':'')
@@ -1221,7 +1317,7 @@ function activeFiltersHTML(){
 const fbtnHTML=()=>'تصفية'+((UI.cat!=='all')+(UI.proj!=='all')?' <span class="num">('+((UI.cat!=='all')+(UI.proj!=='all'))+')</span>':'');
 function viewBoard(){
   const chips=[['all','الكل'],['inbox','الوارد']].concat(PERIODS.map(p=>[p.k,p.name]));
-  return '<div class="pagehead"><h2>لوحة المهام</h2></div>'
+  return '<div class="pagehead"><h2>لوحة المهام</h2></div>'+reviewHTML()
     +'<form class="quick" data-form="quick"><input type="text" id="quickTitle" placeholder="اكتب مهمة جديدة واضغط Enter" aria-label="مهمة جديدة" autocomplete="off"><button class="btn primary" type="submit">'+ic('plus',16)+' أضف</button><button type="button" class="btn" data-act="task-new">بالتفصيل</button></form>'
     +'<div class="filters"><div class="fchips">'+chips.map(c=>'<button class="fc'+(UI.period===c[0]?' on':'')+'" data-act="f-period" data-v="'+c[0]+'">'+c[1]+'</button>').join('')+'</div>'
     +'<input type="text" id="searchQ" placeholder="بحث" aria-label="بحث" value="'+esc(UI.q)+'">'
@@ -1705,7 +1801,7 @@ function saveTask(){
   let status=$('#tStatus').value, t;
   if(wantDaily){Object.assign(data,{daily:true,due:'',repeat:'none',since:todayKey()});status='todo';}
   if(EDIT){
-    t=taskById(EDIT);Object.assign(t,data);t.ex=false;
+    t=taskById(EDIT);const nd=data.due;data.due=t.due;Object.assign(t,data);setDue(t,nd);t.ex=false;
     if(t.tplId){
       const tpl=taskById(t.tplId);
       if(tpl){['title','notes','cat','prio','period','est','projectId','remind'].forEach(k=>{tpl[k]=data[k];});tpl.subs=subs.map(s=>({t:s.t,d:false}));}
@@ -1794,6 +1890,20 @@ const ACT={
   'f-panel':b=>{UI.fpanel=!UI.fpanel;$('#fpanel').hidden=!UI.fpanel;b.setAttribute('aria-expanded',UI.fpanel);},
   'f-clear':()=>{UI.period='all';UI.cat='all';UI.proj='all';UI.q='';render();},
   'task-today':b=>toToday(b.dataset.id),
+  'rv-today':b=>pushTask(b.dataset.id,'today'),
+  'rv-tomorrow':b=>pushTask(b.dataset.id,'tomorrow'),
+  'rv-all-today':()=>{
+    const l=overdueList(); if(!l.length||!confirm('نقل '+l.length+(l.length===1?' مهمة':' مهام')+' متأخرة إلى اليوم؟')) return;
+    l.forEach(t=>setDue(t,todayKey())); save(); render(); toast('نُقلت '+l.length+' مهام إلى اليوم');
+  },
+  'rv-skip':()=>{S.revSkip=todayKey(); save(); render(); toast('تخطّيت المراجعة اليوم. المهام تبقى متأخرة وتعود المراجعة غدًا');},
+  'rv-more':()=>{UI.revAll=!UI.revAll; render();},
+  'rv-del':b=>{
+    if(b.dataset.armed){deleteTask(b.dataset.id); toast('حُذفت المهمة');}
+    else{b.dataset.armed='1';b.textContent='تأكيد الحذف';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='حذف';}},3000);}
+  },
+  'task-later':b=>{const t=taskById(b.dataset.id); if(!t) return; setStatus(t.id,'backlog'); toast('حُوّلت إلى «لاحقًا» بلا موعد: '+t.title);},
+  'task-split':b=>{openTask(b.dataset.id); ACT['sub-add']();},
   'archive':()=>{UI.archive=!UI.archive;UI.archN=50;$('#cols').innerHTML=colsHTML();const a=$('#arch');if(a)a.scrollIntoView({block:'start'});},
   'archive-more':()=>{UI.archN+=50;$('#cols').innerHTML=colsHTML();},
   'del-examples':()=>{S.tasks.filter(t=>t.ex).forEach(t=>releaseTask(t.id));S.tasks=S.tasks.filter(t=>!t.ex);save();render();},
