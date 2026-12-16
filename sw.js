@@ -1,6 +1,6 @@
-const V = 'waqti-v7';
+const V = 'waqti-v8';
 const FONTS = V + '-fonts';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './config.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const SHELL = ['./', './index.html', './engine.js', './planner.js', './views.js', './sync.js', './manifest.webmanifest', './config.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== V && k !== FONTS).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('waqti-') && k !== V && k !== FONTS).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

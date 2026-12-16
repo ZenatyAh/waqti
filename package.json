@@ -1,0 +1,14 @@
+{
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "eslint": "^9.39.5",
+    "playwright-core": "^1.65.2",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "lint": "node tests/check.cjs",
+    "typecheck": "tsc --allowJs --checkJs --noEmit --target es2022 engine.js",
+    "build": "node tests/check.cjs --build",
+    "test": "node tests/engine.test.cjs && node tests/migration.test.cjs && node tests/check.cjs --build && node tests/browser.cjs"
+  }
+}
