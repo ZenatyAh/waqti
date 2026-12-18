@@ -65,3 +65,15 @@ test('capacity reservations, overlapping appointments, daily ceiling', () => {
   assert.equal(p.available, 80);
   assert.equal(p.warnings.length, 4);
 });
+test('breaks reserve clock time without counting as productive minutes', () => {
+  const rows = [
+    { begin: 60, finish: 90, rest: true },
+    { begin: 90, finish: 120 },
+  ];
+  const days = [{ start: 0, open: 10, end: 180, k: 'am', name: 'morning' }];
+  const p = capacity(rows, days, 0, 180, 480, 5);
+  assert.equal(p.slots[0].free, 105);
+  assert.equal(p.planned, 30);
+  assert.equal(p.available, 135);
+  assert.equal(capacity(rows, [], 0, 180, 480, 5).available, 145);
+});

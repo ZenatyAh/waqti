@@ -216,29 +216,6 @@ ACT.occurrence = (b) => {
   const x = schedule(b.dataset.k).find((t) => t.id === b.dataset.id);
   if (x) openTask(x.id, { draft: x.virtual ? x : null });
 };
-ACT.week = () => {
-  UI.week = !UI.week;
-  render();
-};
-function weekView(k) {
-  const [a] = windowFor(k, 'week');
-  return (
-    '<section class="panel">' +
-    weekdays
-      .map((_, i) => {
-        const date = shift(a, i);
-        return (
-          '<h4>' +
-          esc(GF.format(parseKey(date))) +
-          '</h4><ul>' +
-          schedule(date).map(agendaItem).join('') +
-          '</ul>'
-        );
-      })
-      .join('') +
-    '</section>'
-  );
-}
 const prompts = {
   wake: 'وقت الاستيقاظ',
   arrival: 'الوصول لمكان العمل',
@@ -277,9 +254,9 @@ function review(k, j) {
       'data-change="reviewCycle"',
     ) +
     '<p>' +
-    esc(a) +
+    bidi(a) +
     ' – ' +
-    shift(b, -1) +
+    bidi(shift(b, -1)) +
     ' · ' +
     esc(summary) +
     '</p>' +
@@ -574,7 +551,8 @@ function insights() {
 }
 function extras() {
   if (UI.view === 'settings') return showConflict() + preferences();
-  if (UI.view === 'dashboard') return insights();
+  if (UI.view === 'reports')
+    return '<details class="panel"><summary>تفاصيل الأولويات والأسبوع</summary>' + insights() + '</details>';
   return '';
 }
 
@@ -610,9 +588,9 @@ function forecast() {
   }
   return (
     '<p class="muted">الالتزامات المفتوحة ' +
-    esc(start) +
+    bidi(start) +
     ' – ' +
-    esc(through) +
+    bidi(through) +
     ' · مواعيد ثابتة ' +
     fmtMin(fixed) +
     ' · عمل مرن ' +

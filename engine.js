@@ -125,12 +125,15 @@ const Engine = (() => {
       slots = [],
       fixed = tasks.filter((t) => t.begin != null).sort((a, b) => a.begin - b.begin);
     let last = -Infinity,
-      booked = 0;
+      booked = 0,
+      restTime = 0;
     for (const t of fixed) {
       if (t.begin < last) warnings.push('تداخل مواعيد');
       if (t.begin < start || t.finish > end) warnings.push('موعد خارج ساعات العمل');
       if (periods.some((p) => t.begin < p.open && t.finish > p.start)) warnings.push('موعد أثناء الصلاة');
-      booked += Math.max(0, t.finish - Math.max(last, t.begin, elapsed));
+      const duration = Math.max(0, t.finish - Math.max(last, t.begin, elapsed));
+      if (t.rest) restTime += duration;
+      else booked += duration;
       last = Math.max(last, t.finish);
     }
     for (const p of periods) {
@@ -152,7 +155,7 @@ const Engine = (() => {
       Math.max(0, limit - actual),
       periods.length
         ? booked + slots.reduce((s, p) => s + p.free, 0)
-        : Math.max(0, end - Math.max(start, elapsed) - rest),
+        : Math.max(0, end - Math.max(start, elapsed) - rest - restTime),
     );
     if (planned > available) warnings.push('تجاوز سعة اليوم');
     return { warnings: [...new Set(warnings)], planned, available, slots, booked };

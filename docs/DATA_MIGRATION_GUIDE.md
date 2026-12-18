@@ -19,7 +19,7 @@ First adoption converts matching legacy snapshot fingerprints, clears incrementa
 1. Use a staging copy. For a fresh PostgreSQL 15+ Supabase installation run supabase/schema.sql first. For an existing installation verify the matching baseline. Apply supabase/migrations/001_planning.sql as a transaction. No data backfill is required. The optional view public.waqti_ledger clips overlaps by owner. Its project_id is the stored session snapshot. The application uses the current task project when available. Legacy report_task_time remains raw.
 2. Compare raw rows and tombstones with the baseline. Verify RLS for two owners, rejection of a project cycle, an offline edit, competing version updates, projection across midnight, retries and recovery from an interrupted upload. Check existing API and MCP consumers independently. Do not grant additional access for this migration.
 3. Run npm ci, npm test with CHROME pointing to a compatible Chromium executable, npm run lint, npm run typecheck and npm run build. Inspect dist/ against the shell manifest. Keep the approved public configuration. Publish only dist/ as a single HTTPS release after staging sign-off. Never upload exports, database keys or the entire working tree.
-4. Verify the v8 worker, offline reload, authentication, synchronization status and saved sample data. Monitor conditional-write failures and quota errors. If devices diverge, save both exports before choosing a document version in settings.
+4. Verify the v9 worker, offline reload, authentication, synchronization status and saved sample data. Monitor conditional-write failures and quota errors. If devices diverge, save both exports before choosing a document version in settings.
 
 ## Rollback
 
