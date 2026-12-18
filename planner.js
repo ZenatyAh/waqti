@@ -108,7 +108,10 @@ function ensureRepeats() {
   return changed;
 }
 const clockMin = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
-function plan(k, changes = []) {
+function breaksOn(k) {
+  return S.settings.breaks?.[k] || [];
+}
+function plan(k, changes = [], breaks = breaksOn(k)) {
   const settings = S.settings;
   const replace = new Set(changes.map((t) => t.id));
   let tasks = schedule(k);
@@ -141,6 +144,7 @@ function plan(k, changes = []) {
     left: remaining(t),
     ...(t.beginTime ? { begin: at(t.beginTime), finish: at(t.endTime) } : {}),
   }));
+  for (const x of breaks) rows.push({ begin: at(x.start), finish: at(x.end), left: 0, rest: true });
   const actual = Engine.minutes(records(), day, end);
   const result = Engine.capacity(
     rows,

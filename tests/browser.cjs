@@ -4,48 +4,7 @@ const assert = require('node:assert/strict');
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block', timezoneId: 'America/New_York' });
-    await context.route('**/*', (route) => {
-      const url = new URL(route.request().url()),
-        name = url.pathname.slice(1) || 'index.html';
-      if (
-        url.host === 'waqti.test' &&
-        ['index.html', 'engine.js', 'views.js', 'planner.js', 'sync.js', 'config.js'].includes(name)
-      )
-        return route.fulfill({
-          contentType: name.endsWith('html') ? 'text/html' : 'text/javascript',
-          body: name === 'config.js' ? '' : fs.readFileSync(name, 'utf8'),
-        });
-      if (url.host === 'api.aladhan.com')
-        return route.fulfill({
-          json: {
-            code: 200,
-            data: Array.from({ length: 31 }, (_, i) => ({
-              date: { gregorian: { day: i + 1 } },
-              timings: {
-                Fajr: '05:00',
-                Sunrise: '06:00',
-                Dhuhr: '12:00',
-                Asr: '15:00',
-                Maghrib: '18:00',
-                Isha: '20:00',
-              },
-            })),
-          },
-        });
-      return route.abort();
-    });
-    const p = await context.newPage(),
-      errors = [];
-    p.on('pageerror', (err) => {
-      errors.push(err.message);
-      console.log(err.stack);
-    });
-    p.on('dialog', (d) => d.accept());
-    p.setDefaultTimeout(3000);
-    await p.clock.setFixedTime(new Date('2026-12-16T17:00:00Z'));
-    await p.goto('https://waqti.test/');
-    await p.waitForTimeout(200);
+    const { context, p, errors } = await require('./fixture.cjs')(browser);
     assert.deepEqual(errors, []);
     await p.evaluate(() => {
       for (const view of [
@@ -129,6 +88,7 @@ const assert = require('node:assert/strict');
       }),
       JSON.stringify([true, 60, 30, 0, 1, 60]),
     );
+    await p.click('.structured summary');
     await p.fill('#entryenergy', '4');
     await p.click('[data-act=j-mood][data-v="2"]');
     await p.click('[data-act=j-mood][data-v="2"]');
@@ -284,6 +244,86 @@ const assert = require('node:assert/strict');
     await p.check('#pauseRule');
     await p.click('#taskForm button[type=submit]');
     assert.ok(await p.evaluate(() => !schedule('2026-12-20').some((t) => t.title === 'Fixed')));
+    assert.ok(
+      await p.evaluate(async () => {
+        const original = S,
+          oldCloud = { ...CLOUD };
+        try {
+          const tables = Object.fromEntries(COLS.map((c) => [c, new Map()]));
+          let revision = 0;
+          CLOUD.user = { id: 'fixture' };
+          CLOUD.sb = {
+            from(c) {
+              const db = tables[c],
+                predicates = {};
+              let update, inserts;
+              return {
+                insert(batch) {
+                  inserts = batch;
+                  return this;
+                },
+                update(row) {
+                  update = row;
+                  return this;
+                },
+                eq(name, v) {
+                  predicates[name] = v;
+                  return this;
+                },
+                gte() {
+                  return this;
+                },
+                order() {
+                  return this;
+                },
+                range(a, b) {
+                  return { data: structuredClone([...db.values()].slice(a, b + 1)) };
+                },
+                select() {
+                  if (!inserts && !update) return this;
+                  const data = [];
+                  for (const row of inserts || [update]) {
+                    const prev = db.get(row.id);
+                    if (inserts && prev) return { error: { code: '23505' } };
+                    if (update && prev?.updated_at !== predicates.updated_at) continue;
+                    const saved = { ...structuredClone(row), updated_at: String(++revision) };
+                    db.set(row.id, saved);
+                    data.push(saved);
+                  }
+                  return { data };
+                },
+              };
+            },
+          };
+          const device = () => {
+            S = DEF();
+            S.sync.owner = 'fixture';
+          };
+          device();
+          const t = newTask({ title: 'School', due: todayKey() });
+          S.settings.breaks = { [todayKey()]: [{ id: 'test', start: '14:30', end: '14:45' }] };
+          S.sessions.push({ i: 'timer1', id: t.id, s: 1000, e: 62000 });
+          await pushAll();
+          await pushAll();
+          const first = S;
+          device();
+          await pullAll();
+          if (breaksOn(todayKey())[0].id !== 'test' || S.sessions.length !== 1) return false;
+          taskById(t.id).title = 'updated';
+          await pushAll();
+          S = first;
+          await pullAll();
+          return (
+            taskById(t.id).title === 'updated' &&
+            tables.sessions.size === 1 &&
+            dirtyList('tasks').ch.length === 0
+          );
+        } finally {
+          S = original;
+          Object.assign(CLOUD, oldCloud);
+        }
+      }),
+    );
     await p.evaluate(() => openTask());
     const tab = await context.newPage();
     await tab.goto('https://waqti.test/');
@@ -300,20 +340,22 @@ const assert = require('node:assert/strict');
     assert.deepEqual(errors, []);
     console.log('browser workflows passed');
     const installed = await browser.newContext({ viewport: { width: 375, height: 812 } });
-    const assets = new Set(fs.readdirSync('dist'));
+    const assets = new Set(fs.readdirSync('dist', { recursive: true }));
     let offline = false;
     await installed.route('**/*', (route) => {
       const url = new URL(route.request().url()),
         file = url.pathname.slice(1) || 'index.html';
       if (offline || url.host !== 'waqti.test' || !assets.has(file)) return route.abort();
       return route.fulfill({
-        contentType: file.endsWith('.js')
-          ? 'text/javascript'
-          : file.endsWith('.html')
-            ? 'text/html'
-            : file.endsWith('.png')
-              ? 'image/png'
-              : 'application/manifest+json',
+        contentType: file.endsWith('.css')
+          ? 'text/css'
+          : file.endsWith('.js')
+            ? 'text/javascript'
+            : file.endsWith('.html')
+              ? 'text/html'
+              : file.endsWith('.png')
+                ? 'image/png'
+                : 'application/manifest+json',
         body: file === 'config.js' ? '' : fs.readFileSync('dist/' + file),
       });
     });
@@ -322,7 +364,7 @@ const assert = require('node:assert/strict');
     mobile.setDefaultTimeout(5000);
     await mobile.goto('https://waqti.test/');
     await mobile.waitForFunction(() => navigator.serviceWorker.controller);
-    assert.ok(await mobile.evaluate(() => caches.has('waqti-v8')));
+    assert.ok(await mobile.evaluate(() => caches.has('waqti-v9')));
     offline = true;
     await installed.setOffline(true);
     await mobile.evaluate(() => {

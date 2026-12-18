@@ -4,7 +4,7 @@
 
 - Live Supabase configuration and external MCP behavior remain unverified. The repository has no running MCP service. Test hosted RLS, Auth, REST and all existing consumers in staging. Local account ownership checks block mismatched sync, but signing out leaves browser data accessible in that profile. Use isolated browser profiles.
 - localStorage has a finite quota and lacks atomic cross-tab compare-and-swap. Storage events and snapshot checks detect stale writers but cannot guarantee serialization of simultaneous writes. Export an unsaved version before reloading. Conditional cloud writes protect individual rows. A multi-document edit can partially upload. Offset paging is ordered but can shift under concurrent changes. Conflict resolution chooses a whole document. Session timers run on the device. Separate offline devices can both start timers.
-- Cache upgrades, keyboard and screen-reader coverage, mobile layout and offline reconnect need real-device checks. The TypeScript check covers the calculation engine. The remaining scripts are JavaScript checked by lint and browser workflows.
+- Emulated mobile and tablet layouts and a fresh offline worker installation passed. Upgrading an existing cache, touch interactions, screen readers and offline reconnection to the hosted service need real-device checks. The TypeScript check covers the calculation engine. The remaining scripts are JavaScript checked by lint and browser workflows.
 
 ## Semantics
 

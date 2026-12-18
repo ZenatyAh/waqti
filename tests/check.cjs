@@ -41,7 +41,7 @@ if (process.argv.includes('--build') && !process.exitCode) {
       .match(/const SHELL = \[(.*?)\]/)[1]
       .matchAll(/'\.\/([^']+)'/g),
   ].map((m) => m[1]);
-  mkdirSync('dist', { recursive: true });
+  mkdirSync('dist/fonts', { recursive: true });
   for (const [, src] of scripts) if (src && !assets.includes(src)) throw Error('Missing shell asset ' + src);
   JSON.parse(read('manifest.webmanifest'));
   for (const f of [...assets, 'sw.js']) copyFileSync(f, 'dist/' + f);

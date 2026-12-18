@@ -9,6 +9,6 @@
     "lint": "node tests/check.cjs",
     "typecheck": "tsc --allowJs --checkJs --noEmit --target es2022 engine.js",
     "build": "node tests/check.cjs --build",
-    "test": "node tests/engine.test.cjs && node tests/migration.test.cjs && node tests/check.cjs --build && node tests/browser.cjs"
+    "test": "node tests/engine.test.cjs && node tests/migration.test.cjs && node tests/check.cjs --build && node tests/browser.cjs && node tests/layout.cjs"
   }
 }

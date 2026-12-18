@@ -1,6 +1,6 @@
-const V = 'waqti-v8';
+const V = 'waqti-v9';
 const FONTS = V + '-fonts';
-const SHELL = ['./', './index.html', './engine.js', './planner.js', './views.js', './sync.js', './manifest.webmanifest', './config.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const SHELL = ['./', './index.html', './engine.js', './planner.js', './views.js', './sync.js', './workspace.js', './timeline.js', './design.css', './fonts/inter.woff2', './fonts/plex-400.woff2', './fonts/plex-500.woff2', './fonts/plex-600.woff2', './fonts/plex-700.woff2', './fonts/plex-LICENSE', './fonts/inter-LICENSE', './manifest.webmanifest', './config.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
